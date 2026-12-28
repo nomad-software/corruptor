@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mentalist
+GenericName=Memory Trainer
+Comment=Memory scanner and trainer for single-player games
+Exec=mentalist
+Icon=mentalist
+Categories=Utility;Development;
+Keywords=memory;trainer;scanner;ram;game;proton;
+Terminal=false
+StartupWMClass=mentalist

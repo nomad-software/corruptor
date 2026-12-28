@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="14 14 228 228">
+  <!-- In the style of Termite's and Notepad's icons: a thick dark outline,
+       a body with a lighter highlight band along its top, and a dark panel
+       holding the content — here a RAM chip with gold pins and a found cell. -->
+  <defs>
+    <rect id="chip" x="52" y="52" width="152" height="152" rx="22"/>
+    <clipPath id="inside"><use href="#chip"/></clipPath>
+    <g id="pins">
+      <!-- top pins -->
+      <rect x="82" y="28" width="14" height="28" rx="5"/>
+      <rect x="121" y="28" width="14" height="28" rx="5"/>
+      <rect x="160" y="28" width="14" height="28" rx="5"/>
+      <!-- bottom pins -->
+      <rect x="82" y="200" width="14" height="28" rx="5"/>
+      <rect x="121" y="200" width="14" height="28" rx="5"/>
+      <rect x="160" y="200" width="14" height="28" rx="5"/>
+      <!-- left pins -->
+      <rect x="28" y="82" width="28" height="14" rx="5"/>
+      <rect x="28" y="121" width="28" height="14" rx="5"/>
+      <rect x="28" y="160" width="28" height="14" rx="5"/>
+      <!-- right pins -->
+      <rect x="200" y="82" width="28" height="14" rx="5"/>
+      <rect x="200" y="121" width="28" height="14" rx="5"/>
+      <rect x="200" y="160" width="28" height="14" rx="5"/>
+    </g>
+  </defs>
+
+  <!-- thick dark outline behind pins and chip body -->
+  <use href="#pins" fill="#142e26" stroke="#142e26" stroke-width="18" stroke-linejoin="round"/>
+  <use href="#chip" fill="#142e26" stroke="#142e26" stroke-width="20" stroke-linejoin="round"/>
+
+  <!-- gold contact pins -->
+  <use href="#pins" fill="#f4c542"/>
+
+  <!-- emerald chip body + top highlight band -->
+  <use href="#chip" fill="#2a9d6f"/>
+  <rect x="52" y="52" width="152" height="30" fill="#49c48f" clip-path="url(#inside)"/>
+  <!-- pin-1 orientation dot -->
+  <circle cx="72" cy="67" r="5.5" fill="#142e26"/>
+
+  <!-- dark memory array panel -->
+  <rect x="66" y="88" width="124" height="102" rx="12" fill="#142e26"/>
+  <!-- active row highlight (like Notepad's current line) -->
+  <rect x="66" y="127" width="124" height="26" fill="#214d3f"/>
+
+  <!-- row 1 memory cells -->
+  <rect x="78" y="100" width="28" height="14" rx="5" fill="#56c79a"/>
+  <rect x="114" y="100" width="28" height="14" rx="5" fill="#56c79a"/>
+  <rect x="150" y="100" width="28" height="14" rx="5" fill="#3a7a67"/>
+
+  <!-- row 2: found & edited target value highlighted in bright gold/cyan -->
+  <rect x="78" y="133" width="28" height="14" rx="5" fill="#56c79a"/>
+  <rect x="114" y="133" width="28" height="14" rx="5" fill="#ffd966"/>
+  <rect x="150" y="133" width="28" height="14" rx="5" fill="#7ef2d4"/>
+
+  <!-- row 3 memory cells -->
+  <rect x="78" y="164" width="28" height="14" rx="5" fill="#3a7a67"/>
+  <rect x="114" y="164" width="28" height="14" rx="5" fill="#56c79a"/>
+  <rect x="150" y="164" width="28" height="14" rx="5" fill="#56c79a"/>
+</svg>
