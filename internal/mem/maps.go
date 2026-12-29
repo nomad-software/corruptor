@@ -159,9 +159,10 @@ func DescribeAddress(regions []Region, bases map[string]uint64, addr uint64) (la
 	for _, r := range regions {
 		if addr >= r.Start && addr < r.End {
 			if r.Module != "" {
-				base := bases[r.Module]
-				off := addr - base
-				return fmt.Sprintf("%s+0x%x", r.Module, off), r.Module, off
+				if base, ok := bases[r.Module]; ok && addr >= base {
+					off := addr - base
+					return fmt.Sprintf("%s+0x%x", r.Module, off), r.Module, off
+				}
 			}
 			return r.Label(), "", 0
 		}

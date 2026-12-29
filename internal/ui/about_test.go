@@ -19,8 +19,9 @@ func TestPlainVersion(t *testing.T) {
 		"v1.2.3":                                "v1.2.3",
 		"v1.15.1-0.20261027184954-00c19a9187bb": "v1.15.0",
 		"v1.15.1-0.20261027184954-00c19a9187bb+dirty": "v1.15.0",
-		"v2.0.0-rc.1":                        "v2.0.0",
-		"v0.0.0-20261027184954-00c19a9187bb": "dev",
+		"v1.15.0-0.20261027184954-00c19a9187bb":       "v1.15.0",
+		"v2.0.0-rc.1":                                 "v2.0.0",
+		"v0.0.0-20261027184954-00c19a9187bb":          "dev",
 	} {
 		if got := plainVersion(in); got != want {
 			t.Errorf("plainVersion(%q) = %q, want %q", in, got, want)

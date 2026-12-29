@@ -3,13 +3,17 @@ package mem
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -576,5 +580,439 @@ func TestStorePathsAndEdgeCases(t *testing.T) {
 	}
 	if _, _, err := LoadTable(p); err == nil {
 		t.Fatalf("expected error on corrupt table JSON")
+	}
+
+	// Relative XDG_CONFIG_HOME is ignored per XDG spec; falls back to ~/.config.
+	t.Setenv("XDG_CONFIG_HOME", "relative/dir")
+	d, err := TablesDir()
+	if err != nil || !strings.HasSuffix(d, filepath.Join(".config", "corruptor", "tables")) {
+		t.Fatalf("TablesDir relative XDG = (%q, %v)", d, err)
+	}
+	// Missing HOME + empty XDG_CONFIG_HOME returns an error.
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "")
+	if _, err := TablePath("game"); err == nil {
+		t.Fatalf("expected TablePath error when HOME is unset")
+	}
+
+	// LoadTable permission error.
+	if os.Geteuid() != 0 {
+		noRead := filepath.Join(t.TempDir(), "secret.json")
+		if err := os.WriteFile(noRead, []byte(`{}`), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(noRead, 0o600)
+		if _, _, err := LoadTable(noRead); err == nil {
+			t.Fatalf("expected LoadTable permission error")
+		}
+	}
+}
+
+func TestRefreshMatchesPreservesNextScanBaseline(t *testing.T) {
+	proc, send, cleanup := startTargetProcess(t)
+	defer cleanup()
+
+	sc := NewScanner()
+	if err := sc.Attach(proc); err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	defer sc.Detach()
+
+	ctx := context.Background()
+	step1, err := sc.FirstScan(ctx, "133742", TypeInt32, true, nil)
+	if err != nil || step1.Count == 0 {
+		t.Fatalf("FirstScan: count=%d err=%v", step1.Count, err)
+	}
+
+	// Change health in target process, then run RefreshMatches (as the live timer does).
+	send("SET_HEALTH 100000")
+	refreshed, err := sc.RefreshMatches(500)
+	if err != nil || len(refreshed) == 0 {
+		t.Fatalf("RefreshMatches: len=%d err=%v", len(refreshed), err)
+	}
+	sawLive := false
+	for _, m := range refreshed {
+		if m.Value.String() == "100000" {
+			sawLive = true
+			break
+		}
+	}
+	if !sawLive {
+		t.Fatalf("RefreshMatches did not observe live value 100000")
+	}
+
+	// NextScan(ModeDecreased) MUST still find the address because RefreshMatches
+	// did not overwrite the stored scan baseline (133742).
+	step2, err := sc.NextScan(ctx, "", ModeDecreased, nil)
+	if err != nil || step2.Count == 0 {
+		t.Fatalf("NextScan(ModeDecreased) after RefreshMatches: count=%d err=%v", step2.Count, err)
+	}
+	found := false
+	for _, m := range step2.Matches {
+		if m.Value.String() == "100000" && m.PrevValue.String() == "133742" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected match with Value=100000 PrevValue=133742, got %+v", step2.Matches)
+	}
+}
+
+func TestScanBufferPageStraddleOverlapAndTruncation(t *testing.T) {
+	// Regression: unaligned Float32(75.5) = [00 00 97 42] placed at offset 4094
+	// has all-zero bytes in page 0 [0:4096] and non-zero bytes in page 1 [4096:4098].
+	buf := make([]byte, 8192)
+	binary.LittleEndian.PutUint32(buf[4094:], math.Float32bits(75.5))
+	// Also place Float64(12.25) straddling offset 4092? Put it at page boundary of a second buffer.
+	buf64 := make([]byte, 8192)
+	binary.LittleEndian.PutUint64(buf64[4092:], math.Float64bits(12.25))
+
+	f32Specs, _ := ParseTarget("75.5", TypeFloat32)
+	var local []Match
+	var total atomic.Int64
+	var trunc atomic.Bool
+	scanBuffer(buf, 0x10000, len(buf), f32Specs, false, "[heap]", "", 0, &local, &total, &trunc)
+	if len(local) != 1 || local[0].Addr != 0x10000+4094 {
+		t.Fatalf("unaligned Float32 straddling zero page: got %+v, want addr 0x%x", local, 0x10000+4094)
+	}
+
+	f64Specs, _ := ParseTarget("12.25", TypeFloat64)
+	local = nil
+	total.Store(0)
+	trunc.Store(false)
+	scanBuffer(buf64, 0x20000, len(buf64), f64Specs, false, "game.bin", "game.bin", 0x10000, &local, &total, &trunc)
+	if len(local) != 1 || local[0].Addr != 0x20000+4092 || local[0].ModuleOffset != 0x10000+4092 {
+		t.Fatalf("unaligned Float64 straddling zero page: got %+v", local)
+	}
+
+	// Overlap boundary: match starting at maxMatchOff-2 (straddling into overlap) IS emitted,
+	// while match starting at maxMatchOff (inside overlap) is NOT emitted.
+	ovBuf := make([]byte, 16)
+	binary.LittleEndian.PutUint32(ovBuf[6:], 0x11223344)
+	binary.LittleEndian.PutUint32(ovBuf[10:], 0x11223344)
+	intSpecs, _ := ParseTarget("0x11223344", TypeInt32)
+	local = nil
+	total.Store(0)
+	trunc.Store(false)
+	scanBuffer(ovBuf, 0x30000, 8, intSpecs, false, "[anon]", "", 0, &local, &total, &trunc)
+	if len(local) != 1 || local[0].Addr != 0x30006 {
+		t.Fatalf("overlap boundary scan: got %+v, want single match at 0x30006", local)
+	}
+
+	// Aligned float scan with unaligned baseAddr exercises startOff/rem calculation.
+	abuf := make([]byte, 32)
+	binary.LittleEndian.PutUint32(abuf[2:], math.Float32bits(75.5)) // baseAddr=0x10002 -> addr=0x10004 (4-byte aligned)
+	binary.LittleEndian.PutUint32(abuf[8:], math.Float32bits(75.5)) // addr=0x1000a (not aligned)
+	local = nil
+	total.Store(0)
+	trunc.Store(false)
+	scanBuffer(abuf, 0x10002, len(abuf), f32Specs, true, "[anon]", "", 0, &local, &total, &trunc)
+	if len(local) != 1 || local[0].Addr != 0x10004 {
+		t.Fatalf("aligned float with unaligned baseAddr: got %+v, want 0x10004", local)
+	}
+
+	// isAllZero tail bytes (length not a multiple of 8).
+	if !isAllZero(make([]byte, 13)) {
+		t.Errorf("isAllZero(13 zeros) = false")
+	}
+	nonZeroTail := make([]byte, 13)
+	nonZeroTail[12] = 1
+	if isAllZero(nonZeroTail) {
+		t.Errorf("isAllZero(non-zero tail) = true")
+	}
+
+	// Truncation cap when maxFirstScanMatches is reached.
+	origCap := maxFirstScanMatches
+	maxFirstScanMatches = 2
+	defer func() { maxFirstScanMatches = origCap }()
+
+	zeroBuf := make([]byte, 64)
+	zeroSpecs, _ := ParseTarget("0", TypeInt32)
+	local = nil
+	total.Store(0)
+	trunc.Store(false)
+	scanBuffer(zeroBuf, 0x40000, len(zeroBuf), zeroSpecs, true, "[anon]", "", 0, &local, &total, &trunc)
+	if !trunc.Load() || len(local) != 2 {
+		t.Fatalf("expected truncation at 2, got trunc=%v len=%d", trunc.Load(), len(local))
+	}
+}
+
+func TestFirstScanTruncationCancelAndNextScanFallbacks(t *testing.T) {
+	proc, _, cleanup := startTargetProcess(t)
+	defer cleanup()
+
+	sc := NewScanner()
+	if err := sc.Attach(proc); err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	defer sc.Detach()
+
+	// Re-attaching closes the previous ProcessMem cleanly.
+	if err := sc.Attach(proc); err != nil {
+		t.Fatalf("re-Attach: %v", err)
+	}
+
+	// Live truncation test with lowered cap.
+	origCap := maxFirstScanMatches
+	maxFirstScanMatches = 5
+	step, err := sc.FirstScan(context.Background(), "0", TypeInt32, true, nil)
+	maxFirstScanMatches = origCap
+	if err != nil {
+		t.Fatalf("truncated FirstScan: %v", err)
+	}
+	if !step.Truncated || step.Count == 0 {
+		t.Fatalf("expected truncated scan with hits, got %+v", step)
+	}
+
+	// Undo when only 1 step exists clears history and returns false.
+	if _, ok := sc.Undo(); ok {
+		t.Fatalf("expected Undo on single step to return false")
+	}
+	if _, ok := sc.Undo(); ok {
+		t.Fatalf("expected Undo on empty history to return false")
+	}
+
+	// Mid-flight cancel inside onProgress must return context.Canceled without deadlocking.
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err = sc.FirstScan(ctx, "0", TypeInt32, true, func(done, total uint64) {
+		cancel()
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("unexpected error on mid-flight cancel: %v", err)
+	}
+
+	// Synthetic NextScan fallback test: include an unmapped address next to a valid one
+	// so batched ReadAt fails and falls back to per-candidate ReadAt.
+	step1, err := sc.FirstScan(context.Background(), "133742", TypeInt32, true, nil)
+	if err != nil || step1.Count == 0 {
+		t.Fatalf("FirstScan 133742: count=%d err=%v", step1.Count, err)
+	}
+	validMatch := step1.Matches[0]
+	sc.mu.Lock()
+	sc.history[len(sc.history)-1].Matches = []Match{
+		{Addr: validMatch.Addr - 16, Type: TypeInt32, Value: validMatch.Value},
+		{Addr: 0x1000, Type: TypeInt32, Value: validMatch.Value}, // unmapped
+		validMatch,
+	}
+	sc.mu.Unlock()
+
+	// Invalid input for all candidate types returns an error.
+	if _, err := sc.NextScan(context.Background(), "notanumber", ModeExact, nil); err == nil {
+		t.Errorf("expected error for invalid NextScan input")
+	}
+	// Canceled context in NextScan returns context.Canceled.
+	cctx, ccancel := context.WithCancel(context.Background())
+	ccancel()
+	if _, err := sc.NextScan(cctx, "", ModeChanged, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled from NextScan, got %v", err)
+	}
+	// NextScan(ModeUnchanged) with an unmapped address triggers individual read fallback cleanly.
+	step2, err := sc.NextScan(context.Background(), "", ModeUnchanged, nil)
+	if err != nil || step2.Count == 0 {
+		t.Fatalf("NextScan fallback: count=%d err=%v", step2.Count, err)
+	}
+
+	// WriteValue error paths (invalid input & unmapped address).
+	if _, err := sc.WriteValue(validMatch.Addr, TypeInt32, "bogus"); err == nil {
+		t.Errorf("expected WriteValue error on bogus input")
+	}
+	if _, err := sc.WriteValue(0x1000, TypeInt32, "5"); err == nil {
+		t.Errorf("expected WriteValue error on unmapped address")
+	}
+	if _, err := sc.ReadValue(0x1000, TypeInt32); err == nil {
+		t.Errorf("expected ReadValue error on unmapped address")
+	}
+
+	// RefreshMatches on empty history returns nil, nil.
+	sc.Reset()
+	if got, err := sc.RefreshMatches(10); err != nil || got != nil {
+		t.Fatalf("RefreshMatches empty = (%v, %v)", got, err)
+	}
+}
+
+func TestProcessMemIOAndMapsEdgeCases(t *testing.T) {
+	// Test ProcessMem backed by a small temp file to hit short reads, EOF, out-of-range, and post-Close.
+	f, err := os.CreateTemp(t.TempDir(), "mem-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte{1, 2}); err != nil {
+		t.Fatal(err)
+	}
+	pm := &ProcessMem{pid: 123, file: f}
+
+	// Out-of-range addresses (> MaxInt64).
+	if _, err := pm.ReadAt(math.MaxInt64+1, make([]byte, 4)); err == nil {
+		t.Errorf("expected ReadAt out-of-range error")
+	}
+	if err := pm.WriteAt(math.MaxInt64+1, []byte{1}); err == nil {
+		t.Errorf("expected WriteAt out-of-range error")
+	}
+
+	// Partial read hitting EOF returns (n, nil), and Scanner.ReadValue reports a clean short read error.
+	var buf [4]byte
+	n, err := pm.ReadAt(0, buf[:])
+	if err != nil || n != 2 {
+		t.Fatalf("partial ReadAt = (%d, %v), want (2, nil)", n, err)
+	}
+	sc := NewScanner()
+	sc.pm = pm
+	if _, err := sc.ReadValue(0, TypeInt32); err == nil || strings.Contains(err.Error(), "%!w") {
+		t.Fatalf("expected clean short-read error from ReadValue, got %v", err)
+	}
+
+	// WriteAt and Close twice.
+	if err := pm.WriteAt(0, []byte{9, 8}); err != nil {
+		t.Fatalf("WriteAt: %v", err)
+	}
+	if err := pm.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := pm.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+	if _, err := pm.ReadAt(0, buf[:]); err == nil {
+		t.Errorf("expected ReadAt error after Close")
+	}
+	if err := pm.WriteAt(0, []byte{1}); err == nil {
+		t.Errorf("expected WriteAt error after Close")
+	}
+
+	// OpenProcessMem permission error on PID 1 when non-root.
+	if os.Geteuid() != 0 {
+		if _, err := OpenProcessMem(1); err == nil || !strings.Contains(err.Error(), "CAP_SYS_PTRACE") {
+			t.Errorf("OpenProcessMem(1) = %v, want permission hint", err)
+		}
+	}
+
+	// Maps edge cases.
+	if sz := (Region{Start: 0x2000, End: 0x1000}).Size(); sz != 0 {
+		t.Errorf("inverted Region.Size() = %d, want 0", sz)
+	}
+	if (Region{Start: 0x2000, End: 0x1000, Perms: "rw-p"}).IsScannable() {
+		t.Errorf("inverted Region should not be scannable")
+	}
+	if (Region{Start: 0x1000, End: 0x2000, Perms: "rw"}).IsScannable() {
+		t.Errorf("short Perms should not be scannable")
+	}
+	if (Region{Start: 0x1000, End: 0x2000, Perms: "rw-p", Pathname: "[vdso]"}).IsScannable() {
+		t.Errorf("[vdso] should not be scannable")
+	}
+	if _, ok := parseMapsLine("noshortdash rw-p 0000 00:00 0"); ok {
+		t.Errorf("malformed range without dash should fail")
+	}
+	if _, ok := parseMapsLine("zzzz-1000 rw-p 0000 00:00 0"); ok {
+		t.Errorf("non-hex range should fail")
+	}
+	if got := extractPathname("only five fields here 0"); got != "" {
+		t.Errorf("extractPathname(<6 fields) = %q", got)
+	}
+	if _, err := ReadMaps(999999999); err == nil {
+		t.Errorf("ReadMaps invalid PID should fail")
+	}
+	// DescribeAddress with nil bases falls back safely to region label.
+	lbl, mod, off := DescribeAddress([]Region{{Start: 0x1000, End: 0x2000, Module: "lib.so"}}, nil, 0x1234)
+	if lbl != "lib.so" || mod != "" || off != 0 {
+		t.Errorf("DescribeAddress nil bases = (%q, %q, 0x%x)", lbl, mod, off)
+	}
+}
+
+func TestProcSyntheticDiscoveryAndFiltering(t *testing.T) {
+	// targetUIDFrom covers root + SUDO_UID edge cases.
+	if got := targetUIDFrom(1000, "2000"); got != 1000 {
+		t.Errorf("non-root targetUIDFrom = %d, want 1000", got)
+	}
+	if got := targetUIDFrom(0, "1001"); got != 1001 {
+		t.Errorf("root+SUDO_UID targetUIDFrom = %d, want 1001", got)
+	}
+	if got := targetUIDFrom(0, "notanumber"); got != 0 {
+		t.Errorf("root+bad SUDO_UID targetUIDFrom = %d, want 0", got)
+	}
+	if got := targetUIDFrom(0, ""); got != 0 {
+		t.Errorf("root+empty SUDO_UID targetUIDFrom = %d, want 0", got)
+	}
+
+	// Build a synthetic /proc directory.
+	procRoot := t.TempDir()
+	writeProc := func(pid int, status, cmdline, exeTarget string) {
+		dir := filepath.Join(procRoot, strconv.Itoa(pid))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if status != "" {
+			if err := os.WriteFile(filepath.Join(dir, "status"), []byte(status), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if cmdline != "" {
+			if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte(cmdline), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if exeTarget != "" {
+			_ = os.Symlink(exeTarget, filepath.Join(dir, "exe"))
+		}
+	}
+
+	// Non-numeric dir and regular file should be ignored.
+	_ = os.MkdirAll(filepath.Join(procRoot, "sys"), 0o755)
+	_ = os.WriteFile(filepath.Join(procRoot, "uptime"), []byte("123"), 0o644)
+
+	// Kernel thread (no VmSize) -> skipped.
+	writeProc(2, "Name:\tkthreadd\nUid:\t1000\t1000\n", "kthreadd\x00", "")
+	// Different UID (500) -> skipped when wantUID=1000 or wantUID=0.
+	writeProc(3, "Name:\tsysd\nUid:\t500\t500\nVmSize:\t100 kB\nVmRSS:\t10 kB\n", "/sbin/sysd\x00", "")
+	// Missing cmdline -> skipped.
+	writeProc(4, "Name:\tnocmd\nUid:\t1000\t1000\nVmSize:\t100 kB\nVmRSS:\t10 kB\n", "", "")
+	// Truncated 15-char Steam wrapper launching a Proton .exe -> filtered as background helper!
+	writeProc(10, "Name:\tsteam-launch-wr\nUid:\t1000\t1000\nVmSize:\t500 kB\nVmRSS:\t50 kB\n",
+		"/usr/bin/steam-launch-wrapper\x00--\x00Hades.exe\x00", "/usr/bin/steam-launch-wrapper")
+	// Actual Proton game -> kept and floated to top!
+	writeProc(20, "Name:\twine64-preloade\nUid:\t1000\t1000\nVmSize:\t10000 kB\nVmRSS:\t2048 kB\n",
+		"C:\\Games\\Hades.exe\x00", "/opt/proton/bin/wine64-preloader")
+	// Native app with (deleted) exe symlink -> "(deleted)" stripped!
+	writeProc(30, "Name:\tmygame\nUid:\t1000\t1000\nVmSize:\t5000 kB\nVmRSS:\t1024 kB\n",
+		"/opt/mygame\x00", "/opt/mygame (deleted)")
+	// Same RSS and name to test PID tie-breaker and alphabetical tie-breaker.
+	writeProc(31, "Name:\talpha\nUid:\t1000\t1000\nVmSize:\t5000 kB\nVmRSS:\t1024 kB\n",
+		"/opt/alpha\x00", "/opt/alpha")
+	writeProc(32, "Name:\talpha\nUid:\t1000\t1000\nVmSize:\t5000 kB\nVmRSS:\t1024 kB\n",
+		"/opt/alpha\x00", "/opt/alpha")
+
+	// Self PID (99) is skipped.
+	writeProc(99, "Name:\tcorruptor\nUid:\t1000\t1000\nVmSize:\t5000 kB\nVmRSS:\t9999 kB\n", "/opt/corruptor\x00", "")
+
+	procs, err := listProcessesFrom(procRoot, 99, 1000, false)
+	if err != nil {
+		t.Fatalf("listProcessesFrom: %v", err)
+	}
+	if len(procs) != 4 {
+		t.Fatalf("got %d procs (%+v), want 4", len(procs), procs)
+	}
+	if procs[0].PID != 20 || !procs[0].IsProton {
+		t.Errorf("expected Proton game first, got %+v", procs[0])
+	}
+	if procs[1].PID != 31 || procs[2].PID != 32 || procs[3].PID != 30 {
+		t.Errorf("unexpected tie-break order: %+v", procs[1:])
+	}
+	if procs[3].DisplayName != "mygame" || strings.Contains(procs[3].Exe, "(deleted)") {
+		t.Errorf("expected (deleted) stripped, got %+v", procs[3])
+	}
+
+	// Running as root (wantUID=0) still excludes system UID 500 (<1000) and includes UID 1000.
+	rootProcs, err := listProcessesFrom(procRoot, 99, 0, true)
+	if err != nil {
+		t.Fatalf("listProcessesFrom root: %v", err)
+	}
+	for _, p := range rootProcs {
+		if p.PID == 3 {
+			t.Errorf("system UID 500 should be excluded when wantUID=0")
+		}
+	}
+
+	// Non-existent procRoot returns error.
+	if _, err := listProcessesFrom(filepath.Join(procRoot, "nope"), 1, 1000, true); err == nil {
+		t.Errorf("expected error for missing procRoot")
 	}
 }

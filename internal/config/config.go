@@ -102,6 +102,9 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return c, err
 	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return c, nil
+	}
 
 	out := *c
 	out.Keybindings = maps.Clone(c.Keybindings)

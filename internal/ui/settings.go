@@ -23,6 +23,7 @@ type settingsDialog struct {
 	freezeSpin    *qtwidgets.QSpinBox
 	shortcutEdits map[string]*qtwidgets.QKeySequenceEdit
 	restoreBtn    *qtwidgets.QPushButton
+	buttons       *qtwidgets.QDialogButtonBox
 	apply         func() bool
 }
 
@@ -98,6 +99,7 @@ func (w *Window) newSettingsDialog() *settingsDialog {
 		qtwidgets.QDialogButtonBoxOk|qtwidgets.QDialogButtonBoxCancel|qtwidgets.QDialogButtonBoxApply,
 		nil,
 	)
+	s.buttons = buttons
 	root.AddWidget(buttons)
 
 	s.apply = func() bool {

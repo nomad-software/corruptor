@@ -10,16 +10,19 @@ A Linux memory scanner and trainer written in Go with [qute](https://github.com/
 - **Primitive scanning + Auto mode**: Supports `Auto` (scans 16/32/64-bit integers and 32/64-bit floats in one pass using SIMD `bytes.Index` and zero-page skipping) as well as explicit `Int8`, `UInt8`, `Int16`, `UInt16`, `Int32`, `UInt32`, `Int64`, `UInt64`, `Float32`, and `Float64`. Supports decimal, negative, floating-point, and hex (`0x...`) values.
 - **Iterative value hunting**: Run a *First Scan*, change the value in-game, then narrow down with *Next Scan* (`Exact Value`, `Increased`, `Decreased`, `Changed`, `Unchanged`). Includes *Scan History* and *Undo* in case of a mistyped scan.
 - **Live RAM updates & value freezing**: Watch live values update in real time, write new values directly to RAM, bookmark addresses into *Saved Addresses*, and check *Freeze* to continuously lock a value.
-- **Persistent per-game tables**: Saved addresses are stored atomically per application in `~/.config/corruptor/tables/` and record `module+offset` when inside a loaded binary/library for ASLR-resilient reloads.
+- **Persistent per-game tables**: Saved addresses are stored atomically per application in `~/.config/corruptor/tables/` (or `$XDG_CONFIG_HOME/corruptor/tables/`) and record `module+offset` when inside a loaded binary/library for ASLR-resilient reloads.
 - **Settings & customizable shortcuts**: Every menu action has a keyboard shortcut customizable in **File → Settings…** (`Ctrl+,`). Settings, shortcuts, and window/dialog geometry are stored in `~/.config/corruptor/config.json`.
 
 ## Build & Run
 
+Requires Go, Qt 6 development libraries (used via [qute](https://github.com/nomad-software/qute)), and `rsvg-convert` if regenerating the PNG icon.
+
 ```sh
-make build                  # stripped binary (-ldflags "-s -w")
-./corruptor --config FILE   # optional custom settings file
-./corruptor --version       # print the version and exit
-make icons                  # regenerate internal/appicon/appicon.png from packaging/corruptor.svg
+make build                           # stripped binary (-ldflags "-s -w")
+./corruptor --config FILE            # optional custom settings file
+./corruptor --version                # print the version and exit
+./corruptor --screenshot FILE        # render the window headlessly to PNG and exit (optional --tree)
+make icons                           # regenerate internal/appicon/appicon.png from packaging/corruptor.svg
 ```
 
 On start, Corruptor writes a desktop entry (`~/.local/share/applications/corruptor.desktop`) and icon (`~/.local/share/icons/hicolor/256x256/apps/corruptor.png`) pointing to the running binary so it appears in desktop launchers and docks. Set `CORRUPTOR_NO_DESKTOP_ENTRY=1` to skip this. A static entry for packagers is in `packaging/corruptor.desktop`.

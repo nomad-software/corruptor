@@ -7,14 +7,34 @@ import (
 	"path/filepath"
 )
 
-// Resolve follows any symbolic links on path so an atomic rename updates the
-// symlink's target rather than replacing the link itself. If path does not
-// exist or cannot be resolved, path is returned unchanged.
+// Resolve follows any symbolic links on path — including dangling symlinks —
+// so an atomic rename updates the symlink's target rather than replacing the
+// link itself. If path cannot be resolved, path is returned unchanged.
 func Resolve(path string) string {
 	if target, err := filepath.EvalSymlinks(path); err == nil {
 		return target
 	}
-	return path
+	cur := path
+	for range 40 {
+		fi, err := os.Lstat(cur)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			break
+		}
+		link, err := os.Readlink(cur)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(cur), link)
+		}
+		cur = filepath.Clean(link)
+	}
+	if cur != path {
+		if parent, err := filepath.EvalSymlinks(filepath.Dir(cur)); err == nil {
+			return filepath.Join(parent, filepath.Base(cur))
+		}
+	}
+	return cur
 }
 
 // Write creates parent directories as needed and writes data to path

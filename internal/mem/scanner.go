@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	scanChunkSize       = 2 * 1024 * 1024 // 2 MiB per pread chunk
-	maxFirstScanMatches = 1_500_000       // Guard against OOM on huge games when scanning common values like 0
+	scanChunkSize = 2 * 1024 * 1024 // 2 MiB per pread chunk
 )
+
+// maxFirstScanMatches guards against OOM on huge games when scanning common values like 0.
+var maxFirstScanMatches int64 = 1_500_000
 
 // Match represents a candidate memory address and its observed value.
 type Match struct {
@@ -174,9 +176,18 @@ func (s *Scanner) FirstScan(
 	}
 
 	type chunkJob struct {
-		region Region
-		start  uint64
-		size   int
+		region  Region
+		start   uint64
+		size    int
+		overlap int // Extra bytes to read past start+size for unaligned boundary values
+	}
+	maxOverlap := 0
+	if !aligned {
+		for _, sp := range specs {
+			if ov := sp.Type.Size() - 1; ov > maxOverlap {
+				maxOverlap = ov
+			}
+		}
 	}
 	var jobs []chunkJob
 	for _, r := range regions {
@@ -185,7 +196,13 @@ func (s *Scanner) FirstScan(
 			if rem := r.End - addr; rem < uint64(sz) {
 				sz = int(rem)
 			}
-			jobs = append(jobs, chunkJob{region: r, start: addr, size: sz})
+			ov := 0
+			if maxOverlap > 0 {
+				if tail := r.End - (addr + uint64(sz)); tail > 0 {
+					ov = int(min(tail, uint64(maxOverlap)))
+				}
+			}
+			jobs = append(jobs, chunkJob{region: r, start: addr, size: sz, overlap: ov})
 		}
 	}
 
@@ -210,7 +227,7 @@ func (s *Scanner) FirstScan(
 
 	workerFn := func() {
 		defer wg.Done()
-		buf := make([]byte, scanChunkSize)
+		buf := make([]byte, scanChunkSize+8)
 		var local []Match
 
 		for job := range jobCh {
@@ -235,17 +252,22 @@ func (s *Scanner) FirstScan(
 			// occasional guard/uncommitted pages that cause /proc/<pid>/mem
 			// to return a short read or EIO. When that happens, step over the
 			// faulting 4 KiB page and continue scanning the rest of the chunk.
-			chunkEnd := job.start + uint64(job.size)
+			chunkLimit := job.start + uint64(job.size)
+			readEnd := chunkLimit + uint64(job.overlap)
 			curAddr := job.start
 			consecutiveFaults := 0
-			for curAddr < chunkEnd && ctx.Err() == nil && !truncated.Load() {
-				rem := int(chunkEnd - curAddr)
+			for curAddr < chunkLimit && ctx.Err() == nil && !truncated.Load() {
+				rem := int(readEnd - curAddr)
 				n, err := pm.ReadAt(curAddr, buf[:rem])
 				if n > 0 {
 					consecutiveFaults = 0
 					data := buf[:n]
-					scanBuffer(data, curAddr, specs, aligned, regLabel, regModule, modBase, &local, &totalFound, &truncated)
-					curAddr += uint64(n)
+					maxOff := n
+					if curAddr+uint64(n) > chunkLimit {
+						maxOff = int(chunkLimit - curAddr)
+					}
+					scanBuffer(data, curAddr, maxOff, specs, aligned, regLabel, regModule, modBase, &local, &totalFound, &truncated)
+					curAddr += uint64(maxOff)
 				}
 				if err != nil || n == 0 {
 					// Step past the faulting 4 KiB page.
@@ -280,11 +302,13 @@ func (s *Scanner) FirstScan(
 		go workerFn()
 	}
 
+sendLoop:
 	for _, job := range jobs {
-		if ctx.Err() != nil {
-			break
+		select {
+		case <-ctx.Done():
+			break sendLoop
+		case jobCh <- job:
 		}
-		jobCh <- job
 	}
 	close(jobCh)
 	wg.Wait()
@@ -369,9 +393,12 @@ func appendMatch(
 
 // scanBuffer scans one read buffer against specs using SIMD bytes.Index for
 // integer targets and zero-page skipping for sparse arenas (common in Proton/Wine).
+// Only matches starting at byte offset < maxMatchOff are emitted (allowing extra
+// overlap bytes at the end of data to catch unaligned values straddling chunks).
 func scanBuffer(
 	data []byte,
 	baseAddr uint64,
+	maxMatchOff int,
 	specs []TargetSpec,
 	aligned bool,
 	regLabel, regModule string,
@@ -381,6 +408,9 @@ func scanBuffer(
 	truncated *atomic.Bool,
 ) {
 	n := len(data)
+	if maxMatchOff > n {
+		maxMatchOff = n
+	}
 	allZero := isAllZero(data)
 
 	for _, sp := range specs {
@@ -391,9 +421,10 @@ func scanBuffer(
 			continue
 		}
 		sz := sp.Type.Size()
-		if n < sz {
+		if n < sz || maxMatchOff <= 0 {
 			continue
 		}
+		limitOff := min(maxMatchOff, n-sz+1)
 		step := 1
 		if aligned {
 			step = sp.Type.Alignment()
@@ -403,12 +434,15 @@ func scanBuffer(
 		if !sp.Type.IsFloat() {
 			needle := sp.Bytes[:sz]
 			pos := 0
-			for pos <= n-sz {
+			for pos < limitOff {
 				idx := bytes.Index(data[pos:], needle)
 				if idx < 0 {
 					break
 				}
 				off := pos + idx
+				if off >= limitOff {
+					break
+				}
 				addr := baseAddr + uint64(off)
 				if !aligned || addr%uint64(step) == 0 {
 					if !appendMatch(local, addr, sp, data[off:off+sz], regLabel, regModule, modBase, totalFound, truncated) {
@@ -428,13 +462,16 @@ func scanBuffer(
 				startOff = step - remMod
 			}
 		}
-		for pageStart := 0; pageStart < n; pageStart += pageSize {
-			pageEnd := min(pageStart+pageSize, n)
-			if !sp.MatchesZero && isAllZero(data[pageStart:pageEnd]) {
+		for pageStart := 0; pageStart < limitOff; pageStart += pageSize {
+			pageEnd := min(pageStart+pageSize, limitOff)
+			// Include up to sz-1 trailing bytes when testing for all-zero so an
+			// unaligned float whose low bytes are 0x00 (e.g. 75.5) straddling a
+			// page boundary is never skipped.
+			checkEnd := min(pageEnd+sz-1, n)
+			if !sp.MatchesZero && isAllZero(data[pageStart:checkEnd]) {
 				continue
 			}
-			// Extend end slightly across page boundary for values straddling pages.
-			scanEnd := min(pageEnd, n-sz+1)
+			scanEnd := pageEnd
 			off := pageStart
 			if aligned {
 				if rem := (off - startOff) % step; rem != 0 {
@@ -640,7 +677,9 @@ func matchNext(cur, prev Value, mode ScanMode, specs map[ValueType]TargetSpec) b
 	}
 }
 
-// RefreshMatches updates the live Value of up to limit current matches in place.
+// RefreshMatches reads live RAM values for up to limit current matches and
+// returns the updated copies for UI display without modifying the stored scan
+// baseline used by NextScan (Increased/Decreased/Changed/Unchanged).
 func (s *Scanner) RefreshMatches(limit int) ([]Match, error) {
 	s.mu.Lock()
 	pm := s.pm
@@ -649,7 +688,6 @@ func (s *Scanner) RefreshMatches(limit int) ([]Match, error) {
 		return nil, nil
 	}
 	step := &s.history[len(s.history)-1]
-	stepNum := step.Step
 	n := len(step.Matches)
 	if limit > 0 && n > limit {
 		n = limit
@@ -670,14 +708,6 @@ func (s *Scanner) RefreshMatches(limit int) ([]Match, error) {
 		}
 	}
 
-	s.mu.Lock()
-	if s.pm == pm && len(s.history) > 0 && s.history[len(s.history)-1].Step == stepNum {
-		cur := s.history[len(s.history)-1].Matches
-		if len(cur) >= len(subset) {
-			copy(cur[:len(subset)], subset)
-		}
-	}
-	s.mu.Unlock()
 	return subset, nil
 }
 
@@ -695,8 +725,11 @@ func (s *Scanner) ReadValue(addr uint64, vt ValueType) (Value, error) {
 	}
 	var buf [8]byte
 	n, err := pm.ReadAt(addr, buf[:sz])
-	if err != nil || n < sz {
+	if err != nil {
 		return Value{}, fmt.Errorf("read 0x%x: %w", addr, err)
+	}
+	if n < sz {
+		return Value{}, fmt.Errorf("read 0x%x: short read (%d/%d bytes)", addr, n, sz)
 	}
 	return DecodeValue(buf[:sz], vt)
 }

@@ -28,12 +28,17 @@ type Table struct {
 }
 
 // TablesDir returns the directory where per-app saved address tables are stored.
+// It obeys $XDG_CONFIG_HOME when absolute (per the XDG Base Directory Spec),
+// falling back to ~/.config/corruptor/tables.
 func TablesDir() (string, error) {
-	cfg, err := os.UserConfigDir()
+	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" && filepath.IsAbs(d) {
+		return filepath.Join(d, "corruptor", "tables"), nil
+	}
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("config dir: %w", err)
 	}
-	return filepath.Join(cfg, "corruptor", "tables"), nil
+	return filepath.Join(home, ".config", "corruptor", "tables"), nil
 }
 
 // TablePath returns the JSON file path for an application's saved addresses.

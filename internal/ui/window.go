@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nomad-software/corruptor/internal/config"
+	"github.com/nomad-software/corruptor/internal/desktop"
 	"github.com/nomad-software/corruptor/internal/mem"
 
 	"github.com/nomad-software/qute"
@@ -124,6 +125,7 @@ type Window struct {
 	selIndex  int
 
 	scanning          bool
+	scanGen           uint64
 	updatingSaved     bool
 	changingSelection bool
 	scanCancelMu      sync.Mutex
@@ -166,9 +168,9 @@ func NewWindow(opts Options) *Window {
 	w.Win = qtwidgets.NewQMainWindowWith(&mainWindow{win: w}, nil)
 	w.Win.SetObjectName("corruptorWindow")
 	w.Win.SetWindowIcon(AppIcon())
-	title := "Corruptor — Memory Trainer"
-	if version != "" {
-		title = fmt.Sprintf("Corruptor %s — Memory Trainer", version)
+	title := desktop.DisplayName + " — Memory Trainer"
+	if v := AppVersion(); v != "dev" {
+		title = fmt.Sprintf("%s %s — Memory Trainer", desktop.DisplayName, v)
 	}
 	w.Win.SetWindowTitle(title)
 	width, height := cfg.WindowWidth, cfg.WindowHeight
@@ -332,16 +334,19 @@ func (w *Window) saveGeometry() {
 	if !w.Win.Alive() {
 		return
 	}
+	c := w.cfg
 	maximized := w.Win.IsMaximized()
 	width, height := w.Win.Width(), w.Win.Height()
 	if maximized {
 		g := w.Win.NormalGeometry()
 		width, height = g.Width, g.Height
+		if width < minWindowWidth || height < minWindowHeight {
+			width, height = c.WindowWidth, c.WindowHeight
+		}
 	}
 	if width < minWindowWidth || height < minWindowHeight {
 		return
 	}
-	c := w.cfg
 	if c.WindowWidth == width && c.WindowHeight == height && c.WindowMaximized == maximized {
 		return
 	}
@@ -756,7 +761,11 @@ func (w *Window) attachSelectedProcess() {
 // AttachProcess attaches the memory scanner to proc and loads any saved address table for it.
 func (w *Window) AttachProcess(proc mem.Process) {
 	w.cancelScan()
+	w.scanGen++
+	w.scanning = false
+	w.ProgressBar.SetVisible(false)
 	if err := w.scanner.Attach(proc); err != nil {
+		w.updateControlStates()
 		w.setStatus(fmt.Sprintf("Attach failed: %v", err))
 		qtwidgets.QMessageBoxWarning(w.Win, "Cannot Attach to Process", err.Error())
 		return
@@ -810,6 +819,8 @@ func (w *Window) onFirstScan() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	w.setScanCancel(cancel)
+	w.scanGen++
+	gen := w.scanGen
 	w.scanning = true
 	w.ProgressBar.SetValue(0)
 	w.ProgressBar.SetVisible(true)
@@ -830,7 +841,7 @@ func (w *Window) onFirstScan() {
 			if prev := lastPct.Load(); pct > prev && lastPct.CompareAndSwap(prev, pct) {
 				p := int(pct)
 				qute.Post(func() {
-					if w.Win.Alive() && w.scanning {
+					if w.Win.Alive() && w.scanning && gen == w.scanGen {
 						w.ProgressBar.SetValue(p)
 					}
 				})
@@ -838,7 +849,7 @@ func (w *Window) onFirstScan() {
 		})
 
 		qute.Post(func() {
-			if !w.Win.Alive() {
+			if !w.Win.Alive() || gen != w.scanGen {
 				return
 			}
 			w.scanning = false
@@ -877,6 +888,8 @@ func (w *Window) onNextScan() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	w.setScanCancel(cancel)
+	w.scanGen++
+	gen := w.scanGen
 	w.scanning = true
 	w.ProgressBar.SetValue(0)
 	w.ProgressBar.SetVisible(true)
@@ -894,7 +907,7 @@ func (w *Window) onNextScan() {
 				lastPct = pct
 				p := pct
 				qute.Post(func() {
-					if w.Win.Alive() && w.scanning {
+					if w.Win.Alive() && w.scanning && gen == w.scanGen {
 						w.ProgressBar.SetValue(p)
 					}
 				})
@@ -902,7 +915,7 @@ func (w *Window) onNextScan() {
 		})
 
 		qute.Post(func() {
-			if !w.Win.Alive() {
+			if !w.Win.Alive() || gen != w.scanGen {
 				return
 			}
 			w.scanning = false
@@ -941,6 +954,9 @@ func (w *Window) onUndoScan() {
 
 func (w *Window) onResetScan() {
 	w.cancelScan()
+	w.scanGen++
+	w.scanning = false
+	w.ProgressBar.SetVisible(false)
 	w.scanner.Reset()
 	w.ModeCombo.SetCurrentIndex(0)
 	w.clearResultsUI()
@@ -1058,8 +1074,10 @@ func (w *Window) selectSaved(row int) {
 	w.SelectedLabel.SetText(fmt.Sprintf("Saved: %s — 0x%x (%s)", item.entry.Label, item.resolvedAddr, item.vtype.String()))
 	if item.lastValue != "" && item.lastValue != "?" {
 		w.NewValueEdit.SetText(item.lastValue)
-	} else {
+	} else if item.entry.FreezeValue != "" && item.entry.FreezeValue != "?" {
 		w.NewValueEdit.SetText(item.entry.FreezeValue)
+	} else {
+		w.NewValueEdit.Clear()
 	}
 	w.updateControlStates()
 }
@@ -1206,24 +1224,47 @@ func (w *Window) renderSavedTable() {
 }
 
 func (w *Window) onToggleFreeze(row int, frozen bool) {
+	if row < 0 || row >= len(w.saved) {
+		return
+	}
 	it := &w.saved[row]
-	it.entry.Frozen = frozen
 	if frozen {
-		if it.entry.FreezeValue == "" {
-			if it.lastValue != "" && it.lastValue != "?" {
-				it.entry.FreezeValue = it.lastValue
-			} else if val, err := w.scanner.ReadValue(it.resolvedAddr, it.vtype); err == nil {
-				it.entry.FreezeValue = val.String()
+		val := ""
+		switch {
+		case it.lastValue != "" && it.lastValue != "?":
+			val = it.lastValue
+		case it.entry.FreezeValue != "" && it.entry.FreezeValue != "?":
+			val = it.entry.FreezeValue
+		default:
+			if v, err := w.scanner.ReadValue(it.resolvedAddr, it.vtype); err == nil {
+				val = v.String()
+				it.lastValue = val
 			}
 		}
+		if val == "" {
+			it.entry.Frozen = false
+			w.updatingSaved = true
+			if chk := w.SavedTable.Item(row, 0); chk != nil {
+				chk.SetCheckState(qtcore.Unchecked)
+			}
+			w.updatingSaved = false
+			w.setStatus(fmt.Sprintf("Cannot freeze %s: unable to read current value.", it.entry.Label))
+			return
+		}
+		it.entry.Frozen = true
+		it.entry.FreezeValue = val
 		w.setStatus(fmt.Sprintf("Freezing %s at %s.", it.entry.Label, it.entry.FreezeValue))
 	} else {
+		it.entry.Frozen = false
 		w.setStatus(fmt.Sprintf("Unfroze %s.", it.entry.Label))
 	}
 	w.saveCurrentTable(false)
 }
 
 func (w *Window) renameSaved(row int) {
+	if row < 0 || row >= len(w.saved) {
+		return
+	}
 	cur := w.saved[row].entry.Label
 	newName, ok := qtwidgets.QInputDialogGetTextFull(
 		w.Win,
@@ -1242,7 +1283,15 @@ func (w *Window) renameSaved(row int) {
 		return
 	}
 	w.saved[row].entry.Label = newName
-	w.renderSavedTable()
+	w.updatingSaved = true
+	if cell := w.SavedTable.Item(row, 1); cell != nil {
+		cell.SetText(newName)
+	}
+	w.updatingSaved = false
+	if w.selSource == selectSaved && w.selIndex == row {
+		it := w.saved[row]
+		w.SelectedLabel.SetText(fmt.Sprintf("Saved: %s — 0x%x (%s)", it.entry.Label, it.resolvedAddr, it.vtype.String()))
+	}
 	w.saveCurrentTable(false)
 }
 
@@ -1294,8 +1343,10 @@ func (w *Window) onAddManualAddress() {
 
 	_, mod, off := w.scanner.DescribeAttachedAddress(addr)
 	curVal := "?"
+	freezeVal := ""
 	if v, err := w.scanner.ReadValue(addr, vt); err == nil {
 		curVal = v.String()
+		freezeVal = curVal
 	}
 
 	entry := mem.SavedEntry{
@@ -1304,7 +1355,7 @@ func (w *Window) onAddManualAddress() {
 		Module:       mod,
 		ModuleOffset: off,
 		Type:         vt.String(),
-		FreezeValue:  curVal,
+		FreezeValue:  freezeVal,
 	}
 	w.saved = append(w.saved, savedItem{
 		entry:        entry,
@@ -1327,7 +1378,10 @@ func (w *Window) onRemoveSaved() {
 	if w.selSource == selectSaved {
 		w.clearSelection()
 	}
+	w.changingSelection = true
+	w.SavedTable.ClearSelection()
 	w.renderSavedTable()
+	w.changingSelection = false
 	w.saveCurrentTable(false)
 	w.updateControlStates()
 }
@@ -1379,8 +1433,12 @@ func (w *Window) loadTableForAttached(notify bool) {
 		return
 	}
 	w.saved = nil
+	if w.selSource == selectSaved {
+		w.clearSelection()
+	}
 	if !exists {
 		w.renderSavedTable()
+		w.updateControlStates()
 		if notify {
 			w.setStatus("No saved address table found for " + proc.DisplayName)
 		}

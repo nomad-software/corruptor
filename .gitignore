@@ -1,0 +1,7 @@
+# Built binary
+/corruptor
+
+# Test coverage profiles
+*.cover
+*.out
+coverage.html

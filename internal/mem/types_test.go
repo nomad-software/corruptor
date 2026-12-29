@@ -235,4 +235,86 @@ func TestParseTargetAutoAndEdgeCases(t *testing.T) {
 	if !approxSpecs[0].Matches(nearBuf[:]) {
 		t.Errorf("expected 75.5 to match 75.49998 within tolerance")
 	}
+
+	// Regression: scientific notation 1.5e-5 must NOT get a huge 0.05 epsilon that matches zero.
+	sciSpecs, err := ParseTarget("1.5e-5", TypeFloat32)
+	if err != nil {
+		t.Fatalf("ParseTarget 1.5e-5: %v", err)
+	}
+	if sciSpecs[0].MatchesZero {
+		t.Errorf("1.5e-5 should NOT match zero (eps=%g)", sciSpecs[0].Epsilon)
+	}
+	sciZero, err := ParseTarget("0e0", TypeFloat64)
+	if err != nil || !sciZero[0].MatchesZero {
+		t.Fatalf("ParseTarget 0e0: specs=%+v err=%v", sciZero, err)
+	}
+
+	// Regression: high-precision decimals (>6 digits) must tighten epsilon, not jump back to 1e-4.
+	hiPrec32, err := ParseTarget("75.1234567", TypeFloat32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hiPrec32[0].Epsilon >= 1e-5 {
+		t.Errorf("Float32 high-precision epsilon = %g, want < 1e-5", hiPrec32[0].Epsilon)
+	}
+	hiPrec64, err := ParseTarget("75.123456789", TypeFloat64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hiPrec64[0].Epsilon >= 1e-8 {
+		t.Errorf("Float64 high-precision epsilon = %g, want < 1e-8", hiPrec64[0].Epsilon)
+	}
+
+	// Regression: +0x1e must be parsed as hex integer (30), not as invalid scientific float.
+	plusHex, err := ParseTarget("+0x1e", TypeAuto)
+	if err != nil || len(plusHex) == 0 {
+		t.Fatalf("ParseTarget(+0x1e, Auto) = (%+v, %v)", plusHex, err)
+	}
+	if plusHex[0].Type != TypeInt16 {
+		t.Errorf("expected Int16 in +0x1e specs, got %s", plusHex[0].Type)
+	}
+
+	// Invalid scientific/float in Auto mode.
+	if _, err := ParseTarget("1.2.3", TypeAuto); err == nil {
+		t.Errorf("expected error for malformed float in Auto mode")
+	}
+
+	// Invalid Value / TargetSpec edge cases.
+	var zeroVal Value // TypeAuto (size 0)
+	if zeroVal.String() != "?" {
+		t.Errorf("TypeAuto Value.String() = %q, want ?", zeroVal.String())
+	}
+	if zeroVal.Equal(zeroVal) {
+		t.Errorf("TypeAuto Value.Equal should return false")
+	}
+	if _, ok := zeroVal.Compare(zeroVal); ok {
+		t.Errorf("TypeAuto Value.Compare should return false")
+	}
+	if (TargetSpec{Type: TypeAuto}).Matches([]byte{0}) {
+		t.Errorf("TypeAuto TargetSpec.Matches should return false")
+	}
+	if (TargetSpec{Type: TypeInt32}).Matches([]byte{1, 2}) {
+		t.Errorf("short buffer TargetSpec.Matches should return false without panicking")
+	}
+	if _, err := EncodeValue("bad", TypeInt32); err == nil {
+		t.Errorf("expected EncodeValue error for invalid Int32")
+	}
+
+	// Invalid inputs for every concrete type + TypeAuto in parseSingleTarget.
+	for _, vt := range []ValueType{
+		TypeAuto, TypeInt8, TypeUInt8, TypeInt16, TypeUInt16,
+		TypeInt32, TypeUInt32, TypeInt64, TypeUInt64, TypeFloat32, TypeFloat64,
+	} {
+		if _, err := parseSingleTarget("not-valid", vt); err == nil {
+			t.Errorf("expected parseSingleTarget error for %s", vt)
+		}
+	}
+
+	// matchNext edge cases: missing type in spec map and unknown ScanMode.
+	if matchNext(v32, v32, ModeExact, map[ValueType]TargetSpec{}) {
+		t.Errorf("ModeExact with missing type should return false")
+	}
+	if matchNext(v32, v32, ScanMode(99), nil) {
+		t.Errorf("unknown ScanMode should return false")
+	}
 }

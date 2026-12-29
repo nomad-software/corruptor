@@ -136,8 +136,11 @@ var backgroundProcesses = map[string]bool{
 	"unitycrashhandler32.exe":             true,
 	"steamwebhelper":                      true,
 	"steam-runtime-launcher-service":      true,
+	"steam-runtime-l":                     true,
 	"steam-launch-wrapper":                true,
+	"steam-launch-wr":                     true,
 	"pressure-vessel-adverb":              true,
+	"pressure-vessel":                     true,
 	"pv-adverb":                           true,
 	"fossilize_replay":                    true,
 	"reaper":                              true,
@@ -166,12 +169,13 @@ var backgroundPrefixes = []string{
 // targetUID returns the UID whose apps should be listed. If the trainer was
 // started via sudo, SUDO_UID is preferred so desktop/game apps are still shown.
 func targetUID() int {
-	uid := os.Getuid()
-	if uid == 0 {
-		if s := os.Getenv("SUDO_UID"); s != "" {
-			if parsed, err := strconv.Atoi(s); err == nil && parsed > 0 {
-				return parsed
-			}
+	return targetUIDFrom(os.Getuid(), os.Getenv("SUDO_UID"))
+}
+
+func targetUIDFrom(uid int, sudoUID string) int {
+	if uid == 0 && sudoUID != "" {
+		if parsed, err := strconv.Atoi(sudoUID); err == nil && parsed > 0 {
+			return parsed
 		}
 	}
 	return uid
@@ -180,13 +184,15 @@ func targetUID() int {
 // ListProcesses enumerates Linux processes owned by the active user.
 // When showAllUser is false, common background desktop daemons and helpers are hidden.
 func ListProcesses(showAllUser bool) ([]Process, error) {
-	entries, err := os.ReadDir("/proc")
+	return listProcessesFrom("/proc", os.Getpid(), targetUID(), showAllUser)
+}
+
+func listProcessesFrom(procRoot string, selfPID, wantUID int, showAllUser bool) ([]Process, error) {
+	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		return nil, fmt.Errorf("read /proc: %w", err)
+		return nil, fmt.Errorf("read %s: %w", procRoot, err)
 	}
 
-	selfPID := os.Getpid()
-	wantUID := targetUID()
 	var procs []Process
 
 	for _, entry := range entries {
@@ -198,7 +204,7 @@ func ListProcesses(showAllUser bool) ([]Process, error) {
 			continue
 		}
 
-		proc, ok := inspectProcess(pid, wantUID)
+		proc, ok := inspectProcessIn(procRoot, pid, wantUID)
 		if !ok {
 			continue
 		}
@@ -227,8 +233,8 @@ func ListProcesses(showAllUser bool) ([]Process, error) {
 	return procs, nil
 }
 
-func inspectProcess(pid, wantUID int) (Process, bool) {
-	base := filepath.Join("/proc", strconv.Itoa(pid))
+func inspectProcessIn(procRoot string, pid, wantUID int) (Process, bool) {
+	base := filepath.Join(procRoot, strconv.Itoa(pid))
 	statusFile, err := os.Open(filepath.Join(base, "status"))
 	if err != nil {
 		return Process{}, false
@@ -294,6 +300,7 @@ func inspectProcess(pid, wantUID int) (Process, bool) {
 	}
 	cmdline := strings.Join(args, " ")
 	exe, _ := os.Readlink(filepath.Join(base, "exe"))
+	exe = strings.TrimSuffix(exe, " (deleted)")
 
 	display, isProton := friendlyProcessName(comm, args, exe)
 	return Process{
@@ -341,12 +348,20 @@ func friendlyProcessName(comm string, args []string, exe string) (string, bool) 
 func isBackgroundHelper(p Process) bool {
 	lowerName := strings.ToLower(p.Name)
 	lowerDisplay := strings.ToLower(p.DisplayName)
+	exeBase := ""
+	lowerExeBase := ""
+	if p.Exe != "" {
+		exeBase = filepath.Base(p.Exe)
+		lowerExeBase = strings.ToLower(exeBase)
+	}
 	if backgroundProcesses[p.Name] || backgroundProcesses[p.DisplayName] ||
-		backgroundProcesses[lowerName] || backgroundProcesses[lowerDisplay] {
+		backgroundProcesses[lowerName] || backgroundProcesses[lowerDisplay] ||
+		(exeBase != "" && (backgroundProcesses[exeBase] || backgroundProcesses[lowerExeBase])) {
 		return true
 	}
 	for _, pfx := range backgroundPrefixes {
-		if strings.HasPrefix(lowerName, pfx) || strings.HasPrefix(lowerDisplay, pfx) {
+		if strings.HasPrefix(lowerName, pfx) || strings.HasPrefix(lowerDisplay, pfx) ||
+			(lowerExeBase != "" && strings.HasPrefix(lowerExeBase, pfx)) {
 			return true
 		}
 	}

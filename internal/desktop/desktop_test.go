@@ -113,4 +113,35 @@ func TestDirExecutableTemporaryAndInstall(t *testing.T) {
 	if !strings.Contains(string(entryBytes), "Exec=/opt/apps/Corruptor.AppImage") {
 		t.Fatalf("unexpected installed desktop entry:\n%s", entryBytes)
 	}
+
+	// Dir and Install fail cleanly when neither XDG_DATA_HOME nor HOME is set.
+	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv("HOME", "")
+	if _, err := Dir(); err == nil {
+		t.Fatalf("expected Dir() error when HOME is unset")
+	}
+	if err := Install([]byte("pngdata")); err == nil {
+		t.Fatalf("expected Install() error when Dir() fails")
+	}
+}
+
+func TestPackagingDesktopFileMatchesEntry(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "packaging", "corruptor.desktop"))
+	if err != nil {
+		t.Fatalf("read packaging/corruptor.desktop: %v", err)
+	}
+	// The static packaging entry intentionally omits TryExec (used only for
+	// dynamic user-local entries pointing at a specific binary path).
+	var wantLines []string
+	for line := range strings.SplitSeq(strings.TrimSpace(Entry(Name, Name, Name)), "\n") {
+		if strings.HasPrefix(line, "TryExec=") {
+			continue
+		}
+		wantLines = append(wantLines, line)
+	}
+	got := strings.TrimSpace(string(raw))
+	want := strings.Join(wantLines, "\n")
+	if got != want {
+		t.Fatalf("packaging/corruptor.desktop out of sync with Entry():\ngot:\n%s\n\nwant:\n%s", got, want)
+	}
 }

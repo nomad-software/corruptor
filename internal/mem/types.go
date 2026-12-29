@@ -214,12 +214,15 @@ func (v Value) String() string {
 	}
 }
 
-// Equal reports whether two values of the same type are equal.
+// Equal reports whether two values of the same concrete type have identical bytes.
 func (v Value) Equal(other Value) bool {
 	if v.Type != other.Type {
 		return false
 	}
 	sz := v.Type.Size()
+	if sz == 0 {
+		return false
+	}
 	for i := 0; i < sz; i++ {
 		if v.Raw[i] != other.Raw[i] {
 			return false
@@ -298,6 +301,10 @@ type TargetSpec struct {
 
 // Matches checks whether raw little-endian bytes satisfy this target specification.
 func (s TargetSpec) Matches(buf []byte) bool {
+	sz := s.Type.Size()
+	if sz == 0 || len(buf) < sz {
+		return false
+	}
 	switch s.Type {
 	case TypeInt8, TypeUInt8:
 		return buf[0] == s.Bytes[0]
@@ -347,8 +354,8 @@ func ParseTarget(input string, vt ValueType) ([]TargetSpec, error) {
 }
 
 func parseAutoTargets(s string) ([]TargetSpec, error) {
-	isHex := strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") ||
-		strings.HasPrefix(s, "-0x") || strings.HasPrefix(s, "-0X")
+	unsigned := strings.TrimPrefix(strings.TrimPrefix(s, "+"), "-")
+	isHex := strings.HasPrefix(unsigned, "0x") || strings.HasPrefix(unsigned, "0X")
 	looksFloat := !isHex && strings.ContainsAny(s, ".eE")
 
 	var specs []TargetSpec
@@ -501,17 +508,28 @@ func parseSingleTarget(s string, vt ValueType) (TargetSpec, error) {
 // floatEpsilon picks a practical matching tolerance based on how many decimal
 // places the user entered, so values like 75.5 match 75.49998 in game memory.
 func floatEpsilon(s string, is32 bool) float64 {
+	defaultEps := 1e-6
+	if is32 {
+		defaultEps = 1e-4
+	}
+	if strings.ContainsAny(s, "eE") {
+		if v, err := strconv.ParseFloat(s, 64); err == nil {
+			if mag := math.Abs(v); mag > 0 {
+				return mag * defaultEps
+			}
+		}
+		return defaultEps
+	}
 	if idx := strings.IndexByte(s, '.'); idx >= 0 {
 		frac := s[idx+1:]
-		if eIdx := strings.IndexAny(frac, "eE"); eIdx >= 0 {
-			frac = frac[:eIdx]
-		}
-		if len(frac) > 0 && len(frac) <= 6 {
-			return 0.5 * math.Pow10(-len(frac))
+		if len(frac) > 0 {
+			maxDigits := 9
+			if is32 {
+				maxDigits = 6
+			}
+			digits := min(len(frac), maxDigits)
+			return 0.5 * math.Pow10(-digits)
 		}
 	}
-	if is32 {
-		return 1e-4
-	}
-	return 1e-6
+	return defaultEps
 }

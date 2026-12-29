@@ -168,4 +168,68 @@ func TestLoadEdgeCasesAndNormalization(t *testing.T) {
 	if err := SetValues(badPath, map[string]any{"live_refresh_ms": 300}); err == nil {
 		t.Fatalf("expected SetValues to fail on malformed JSON")
 	}
+
+	// Empty/whitespace-only config file returns defaults with nil error.
+	emptyPath := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(emptyPath, []byte("  \n\t "), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(emptyPath)
+	if err != nil || cfg.LiveRefreshMS != 500 {
+		t.Fatalf("Load empty = (%+v, %v), want defaults with nil err", cfg, err)
+	}
+	if err := SetValues(emptyPath, map[string]any{"live_refresh_ms": 400}); err != nil {
+		t.Fatalf("SetValues on empty file: %v", err)
+	}
+
+	// Clamp lower bounds and <= 0 freeze interval to defaults.
+	lowPath := filepath.Join(dir, "low.json")
+	if err := os.WriteFile(lowPath, []byte(`{"live_refresh_ms": 10, "freeze_interval_ms": 0}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(lowPath)
+	if err != nil {
+		t.Fatalf("Load low bounds: %v", err)
+	}
+	if cfg.LiveRefreshMS != MinLiveRefreshMS || cfg.FreezeIntervalMS != Default().FreezeIntervalMS {
+		t.Fatalf("low bounds = (%d, %d)", cfg.LiveRefreshMS, cfg.FreezeIntervalMS)
+	}
+	// SetValues preserves existing file mode (0o600).
+	if err := SetValues(lowPath, map[string]any{"aligned_default": false}); err != nil {
+		t.Fatalf("SetValues preserve mode: %v", err)
+	}
+	if info, err := os.Stat(lowPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected preserved mode 0600, got %v err=%v", info.Mode().Perm(), err)
+	}
+
+	// Unmarshalable value fails cleanly in SetValues.
+	if err := SetValues(lowPath, map[string]any{"bad": make(chan int)}); err == nil {
+		t.Fatalf("expected SetValues to fail on unmarshalable value")
+	}
+
+	// Permission denied on Load and SetValues.
+	if os.Geteuid() != 0 {
+		noRead := filepath.Join(dir, "noread.json")
+		if err := os.WriteFile(noRead, []byte(`{}`), 0o000); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(noRead, 0o600)
+		if _, err := Load(noRead); err == nil {
+			t.Fatalf("expected Load permission error")
+		}
+		if err := SetValues(noRead, map[string]any{"live_refresh_ms": 200}); err == nil {
+			t.Fatalf("expected SetValues permission error")
+		}
+	}
+
+	// Multiple clashes are returned sorted.
+	clashes := Clashes(map[string]string{
+		"a": "Ctrl+Z",
+		"b": "Ctrl+Z",
+		"c": "Ctrl+A",
+		"d": "Ctrl+A",
+	})
+	if len(clashes) != 2 || clashes[0].Key != "Ctrl+A" || clashes[1].Key != "Ctrl+Z" {
+		t.Fatalf("unexpected sorted clashes: %+v", clashes)
+	}
 }
