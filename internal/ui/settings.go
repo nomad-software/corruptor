@@ -6,7 +6,7 @@ import (
 
 	"github.com/nomad-software/qute/qtwidgets"
 
-	"github.com/nomad-software/mentalist/internal/config"
+	"github.com/nomad-software/corruptor/internal/config"
 )
 
 const (
@@ -39,7 +39,7 @@ func (w *Window) newSettingsDialog() *settingsDialog {
 	s := &settingsDialog{}
 	dlg := qtwidgets.NewQDialog(w.Win)
 	s.dlg = dlg
-	dlg.SetObjectName("mentalistSettings")
+	dlg.SetObjectName("corruptorSettings")
 	dlg.SetWindowTitle("Settings")
 	if cfg.SettingsWidth >= minDialogWidth && cfg.SettingsHeight >= minDialogHeight {
 		dlg.Resize(cfg.SettingsWidth, cfg.SettingsHeight)
@@ -106,7 +106,7 @@ func (w *Window) newSettingsDialog() *settingsDialog {
 			s.tabs.SetCurrentWidget(keysPage)
 			qtwidgets.QMessageBoxWarning(
 				dlg,
-				"Mentalist",
+				"Corruptor",
 				"These shortcuts are used by more than one action:\n\n"+
 					strings.Join(clashes, "\n")+
 					"\n\nChange or clear them, then try again.",
@@ -122,7 +122,7 @@ func (w *Window) newSettingsDialog() *settingsDialog {
 			"keybindings":        bindings,
 		}
 		if err := config.SetValues(w.cfgPath, values); err != nil {
-			qtwidgets.QMessageBoxWarning(dlg, "Mentalist", "The settings could not be saved:\n"+err.Error())
+			qtwidgets.QMessageBoxWarning(dlg, "Corruptor", "The settings could not be saved:\n"+err.Error())
 			return false
 		}
 		c, err := config.Load(w.cfgPath)

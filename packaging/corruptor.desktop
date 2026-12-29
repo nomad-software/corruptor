@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Mentalist
+Name=Corruptor
 GenericName=Memory Trainer
 Comment=Memory scanner and trainer for single-player games
-Exec=mentalist
-Icon=mentalist
+Exec=corruptor
+Icon=corruptor
 Categories=Utility;Development;
 Keywords=memory;trainer;scanner;ram;game;proton;
 Terminal=false
-StartupWMClass=mentalist
+StartupWMClass=corruptor

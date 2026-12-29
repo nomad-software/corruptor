@@ -1,4 +1,4 @@
-module github.com/nomad-software/mentalist
+module github.com/nomad-software/corruptor
 
 go 1.26.0
 

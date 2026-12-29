@@ -32,6 +32,7 @@ var actionSpecs = []actionSpec{
 	{id: "add_manual", label: "Add &Manual Address…"},
 	{id: "rename_saved", label: "&Rename Saved Address…"},
 	{id: "remove_saved", label: "Re&move Saved Address"},
+	{id: "about", label: "&About"},
 }
 
 // menuSpecs defines the top menu bar structure; "" inserts a separator.
@@ -50,6 +51,10 @@ var menuSpecs = []struct {
 	{
 		title:   "&Address",
 		actions: []string{"write_value", "save_address", "", "add_manual", "rename_saved", "remove_saved"},
+	},
+	{
+		title:   "&Help",
+		actions: []string{"about"},
 	},
 }
 

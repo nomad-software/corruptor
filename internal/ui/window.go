@@ -10,8 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/nomad-software/mentalist/internal/config"
-	"github.com/nomad-software/mentalist/internal/mem"
+	"github.com/nomad-software/corruptor/internal/config"
+	"github.com/nomad-software/corruptor/internal/mem"
 
 	"github.com/nomad-software/qute"
 	"github.com/nomad-software/qute/qtcore"
@@ -70,7 +70,7 @@ const (
 	selectSaved
 )
 
-// Window is the main Mentalist memory trainer window.
+// Window is the main Corruptor memory trainer window.
 type Window struct {
 	Win *qtwidgets.QMainWindow
 
@@ -134,7 +134,7 @@ type Window struct {
 	monoFont     *qtgui.QFont
 }
 
-// NewWindow constructs and wires up the main Mentalist GUI window.
+// NewWindow constructs and wires up the main Corruptor GUI window.
 func NewWindow(opts Options) *Window {
 	if opts.ListProcesses == nil {
 		opts.ListProcesses = mem.ListProcesses
@@ -164,11 +164,11 @@ func NewWindow(opts Options) *Window {
 	}
 
 	w.Win = qtwidgets.NewQMainWindowWith(&mainWindow{win: w}, nil)
-	w.Win.SetObjectName("mentalistWindow")
+	w.Win.SetObjectName("corruptorWindow")
 	w.Win.SetWindowIcon(AppIcon())
-	title := "Mentalist — Memory Trainer"
+	title := "Corruptor — Memory Trainer"
 	if version != "" {
-		title = fmt.Sprintf("Mentalist %s — Memory Trainer", version)
+		title = fmt.Sprintf("Corruptor %s — Memory Trainer", version)
 	}
 	w.Win.SetWindowTitle(title)
 	width, height := cfg.WindowWidth, cfg.WindowHeight
@@ -210,6 +210,11 @@ func (w *Window) Show() {
 // Action returns the menu QAction for the given action ID, if any.
 func (w *Window) Action(id string) *qtgui.QAction {
 	return w.acts[id]
+}
+
+// ShowAbout opens the modal About dialog.
+func (w *Window) ShowAbout() {
+	showAbout(w.Win)
 }
 
 // Delete stops background work and destroys the Qt window.
@@ -294,6 +299,8 @@ func (w *Window) runAction(id string) {
 		}
 	case "remove_saved":
 		w.onRemoveSaved()
+	case "about":
+		w.ShowAbout()
 	}
 }
 

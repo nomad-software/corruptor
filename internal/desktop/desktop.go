@@ -1,5 +1,5 @@
 // Package desktop writes the desktop entry that lets a Linux desktop list
-// Mentalist with its other applications, to be started from there and kept
+// Corruptor with its other applications, to be started from there and kept
 // in a dock or sidebar. It has no dependency on the UI.
 package desktop
 
@@ -10,16 +10,16 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nomad-software/mentalist/internal/atomicfile"
+	"github.com/nomad-software/corruptor/internal/atomicfile"
 )
 
 // Name is the name of the desktop entry, without its extension, and of the
 // icon. main.go gives this to Qt (QGuiApplicationSetDesktopFileName) so a
 // Wayland desktop matches a window to its entry.
-const Name = "mentalist"
+const Name = "corruptor"
 
 // DisplayName is the name shown in menus, window titles, and dialogs.
-const DisplayName = "Mentalist"
+const DisplayName = "Corruptor"
 
 // Executable returns the file that starts the program as it is being run: the
 // AppImage it is in, if any, and otherwise the executable itself.
@@ -51,7 +51,7 @@ func Dir() (string, error) {
 	return data, nil
 }
 
-// Entry returns the .desktop file contents for Mentalist started via exec.
+// Entry returns the .desktop file contents for Corruptor started via exec.
 func Entry(exec, class, icon string) string {
 	var b strings.Builder
 	b.WriteString("[Desktop Entry]\n")
@@ -103,7 +103,7 @@ func Install(icon []byte) error {
 	return Write(data, exec, class, icon)
 }
 
-// Write writes applications/mentalist.desktop and icons/hicolor/256x256/apps/mentalist.png
+// Write writes applications/corruptor.desktop and icons/hicolor/256x256/apps/corruptor.png
 // inside data, replacing them atomically only when their content differs.
 func Write(data, exec, class string, icon []byte) error {
 	entry := filepath.Join(data, "applications", Name+".desktop")

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nomad-software/mentalist/internal/config"
-	"github.com/nomad-software/mentalist/internal/mem"
+	"github.com/nomad-software/corruptor/internal/config"
+	"github.com/nomad-software/corruptor/internal/mem"
 
 	"github.com/nomad-software/qute"
 	"github.com/nomad-software/qute/qtcore"
@@ -22,7 +22,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("MENTALIST_UI_TARGET") == "1" {
+	if os.Getenv("CORRUPTOR_UI_TARGET") == "1" {
 		runUITargetHelper()
 		os.Exit(0)
 	}
@@ -57,7 +57,7 @@ func runUITargetHelper() {
 func startUITarget(t *testing.T) (proc mem.Process, send func(string) string, cleanup func()) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "MENTALIST_UI_TARGET=1")
+	cmd.Env = append(os.Environ(), "CORRUPTOR_UI_TARGET=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -106,9 +106,9 @@ func TestEndToEndScanWriteSaveAndScreenshot(t *testing.T) {
 	defer cleanup()
 
 	tmpDir := t.TempDir()
-	shotPath := os.Getenv("MENTALIST_TEST_SCREENSHOT")
+	shotPath := os.Getenv("CORRUPTOR_TEST_SCREENSHOT")
 	if shotPath == "" {
-		shotPath = filepath.Join(tmpDir, "mentalist.png")
+		shotPath = filepath.Join(tmpDir, "corruptor.png")
 	}
 
 	qutetest.Run(t, func() {
@@ -208,7 +208,7 @@ func TestEndToEndScanWriteSaveAndScreenshot(t *testing.T) {
 }
 
 func TestScreenshot(t *testing.T) {
-	shotPath := os.Getenv("MENTALIST_SCREENSHOT")
+	shotPath := os.Getenv("CORRUPTOR_SCREENSHOT")
 	if shotPath == "" {
 		shotPath = filepath.Join(t.TempDir(), "screenshot.png")
 	}
@@ -278,7 +278,7 @@ func TestScreenshot(t *testing.T) {
 func TestSettingsDialogShortcutsAndPersistence(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfgPath := filepath.Join(tmpDir, "config.json")
-	shotPath := os.Getenv("MENTALIST_SETTINGS_SCREENSHOT")
+	shotPath := os.Getenv("CORRUPTOR_SETTINGS_SCREENSHOT")
 
 	qutetest.Run(t, func() {
 		w := NewWindow(Options{

@@ -1,4 +1,4 @@
-// Package config loads and persists Mentalist's JSON settings file, including
+// Package config loads and persists Corruptor's JSON settings file, including
 // customizable keyboard shortcuts and scanner preferences. It has no Qt dependency.
 package config
 
@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nomad-software/mentalist/internal/atomicfile"
+	"github.com/nomad-software/corruptor/internal/atomicfile"
 )
 
 // Config holds the user's application settings.
@@ -60,6 +60,7 @@ var DefaultKeybindings = map[string]string{
 	"add_manual":        "Ctrl+M",
 	"rename_saved":      "F2",
 	"remove_saved":      "Ctrl+Delete",
+	"about":             "Ctrl+I",
 }
 
 // Default returns the built-in settings.
@@ -75,14 +76,14 @@ func Default() *Config {
 	}
 }
 
-// Dir returns the folder for the settings file: $XDG_CONFIG_HOME/mentalist
-// or ~/.config/mentalist.
+// Dir returns the folder for the settings file: $XDG_CONFIG_HOME/corruptor
+// or ~/.config/corruptor.
 func Dir() string {
 	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" && filepath.IsAbs(d) {
-		return filepath.Join(d, "mentalist")
+		return filepath.Join(d, "corruptor")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".config", "mentalist")
+	return filepath.Join(home, ".config", "corruptor")
 }
 
 // Path returns the default settings file path.

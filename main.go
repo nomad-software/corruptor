@@ -7,10 +7,10 @@ import (
 	"log"
 	"os"
 
-	"github.com/nomad-software/mentalist/internal/appicon"
-	"github.com/nomad-software/mentalist/internal/config"
-	"github.com/nomad-software/mentalist/internal/desktop"
-	"github.com/nomad-software/mentalist/internal/ui"
+	"github.com/nomad-software/corruptor/internal/appicon"
+	"github.com/nomad-software/corruptor/internal/config"
+	"github.com/nomad-software/corruptor/internal/desktop"
+	"github.com/nomad-software/corruptor/internal/ui"
 
 	"github.com/nomad-software/qute"
 	"github.com/nomad-software/qute/qtcore"
@@ -21,11 +21,16 @@ func main() {
 	cfgPath := flag.String("config", config.Path(), "settings file")
 	shot := flag.String("screenshot", "", "render the window to this PNG and exit")
 	tree := flag.Bool("tree", false, "with -screenshot, also print the Qt widget tree JSON")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(desktop.Name, ui.AppVersion())
+		return
+	}
 
 	cfg, cfgErr := config.Load(*cfgPath)
 	if errors.Is(cfgErr, os.ErrPermission) {
-		fmt.Fprintln(os.Stderr, "mentalist:", cfgErr)
+		fmt.Fprintln(os.Stderr, "corruptor:", cfgErr)
 		os.Exit(1)
 	}
 
@@ -33,9 +38,9 @@ func main() {
 		_ = os.Setenv("QT_QPA_PLATFORM", "offscreen")
 	}
 
-	if *shot == "" && os.Getenv("MENTALIST_NO_DESKTOP_ENTRY") == "" {
+	if *shot == "" && os.Getenv("CORRUPTOR_NO_DESKTOP_ENTRY") == "" {
 		if err := desktop.Install(appicon.PNG); err != nil {
-			fmt.Fprintln(os.Stderr, "mentalist: desktop entry could not be written:", err)
+			fmt.Fprintln(os.Stderr, "corruptor: desktop entry could not be written:", err)
 		}
 	}
 

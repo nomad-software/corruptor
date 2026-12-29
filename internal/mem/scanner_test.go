@@ -25,11 +25,11 @@ type helperGameState struct {
 // address rather than on a goroutine stack that can relocate on stack growth.
 var liveHelperState *helperGameState
 
-// TestHelperTargetProcess is not a regular test; when MENTALIST_TARGET_HELPER=1
+// TestHelperTargetProcess is not a regular test; when CORRUPTOR_TARGET_HELPER=1
 // it acts as a live child process holding mutable primitive values in RAM so
 // integration tests can scan, narrow down, and overwrite real process memory.
 func TestHelperTargetProcess(t *testing.T) {
-	if os.Getenv("MENTALIST_TARGET_HELPER") != "1" {
+	if os.Getenv("CORRUPTOR_TARGET_HELPER") != "1" {
 		return
 	}
 	liveHelperState = &helperGameState{
@@ -74,7 +74,7 @@ func TestHelperTargetProcess(t *testing.T) {
 func startTargetProcess(t *testing.T) (proc Process, send func(string) string, cleanup func()) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperTargetProcess$")
-	cmd.Env = append(os.Environ(), "MENTALIST_TARGET_HELPER=1")
+	cmd.Env = append(os.Environ(), "CORRUPTOR_TARGET_HELPER=1")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

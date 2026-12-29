@@ -3,7 +3,7 @@ package ui
 import (
 	"github.com/nomad-software/qute/qtgui"
 
-	"github.com/nomad-software/mentalist/internal/appicon"
+	"github.com/nomad-software/corruptor/internal/appicon"
 )
 
 var appIconCache *qtgui.QIcon

@@ -716,7 +716,7 @@ func (s *Scanner) WriteValue(addr uint64, vt ValueType, input string) (Value, er
 	if err := pm.WriteAt(addr, val.Bytes()); err != nil {
 		return Value{}, err
 	}
-	// Keep the latest scan step synchronized with values written via Mentalist.
+	// Keep the latest scan step synchronized with values written via Corruptor.
 	s.mu.Lock()
 	if s.pm == pm && len(s.history) > 0 {
 		cur := s.history[len(s.history)-1].Matches

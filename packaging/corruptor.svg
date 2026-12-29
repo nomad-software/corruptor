@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="14 14 228 228">
+  <!-- Classic 555 DIP-8 IC chip in 2:1 isometric projection, in the style of
+       Termite's and Notepad's icons: thick dark outline, dark-orange 3-tone
+       shaded body, semicircular orientation notch, pin-1 dot, and 8 bent
+       gold DIP legs (4 front, 4 peeking along the back edge). -->
+  <defs>
+    <!-- Outer silhouette of the 3D isometric chip body -->
+    <polygon id="body-shell" points="38,94 110,58 218,112 218,146 146,182 38,128"/>
+
+    <!-- Back-right 4 DIP legs (symmetrical 10px margins along B->C, drawn behind body) -->
+    <g id="back-pins">
+      <path d="M120,63 L130,58 L140,63 L140,80 L120,70 Z"/>
+      <path d="M146,76 L156,71 L166,76 L166,93 L146,83 Z"/>
+      <path d="M172,89 L182,84 L192,89 L192,106 L172,96 Z"/>
+      <path d="M198,102 L208,97 L218,102 L218,119 L198,109 Z"/>
+    </g>
+
+    <!-- Front-left 4 bent DIP legs (symmetrical 10px margins along A->D) -->
+    <g id="front-pins">
+      <!-- Pin 1 -->
+      <path d="M48,114 L36,120 L36,154 L46,159 L46,128 L58,122 Z"/>
+      <!-- Pin 2 -->
+      <path d="M74,127 L62,133 L62,167 L72,172 L72,141 L84,135 Z"/>
+      <!-- Pin 3 -->
+      <path d="M100,140 L88,146 L88,180 L98,185 L98,154 L110,148 Z"/>
+      <!-- Pin 4 -->
+      <path d="M126,153 L114,159 L114,193 L124,198 L124,167 L136,161 Z"/>
+    </g>
+
+    <!-- Clip path for the top face -->
+    <clipPath id="top-clip">
+      <polygon points="38,94 110,58 218,112 146,148"/>
+    </clipPath>
+  </defs>
+
+  <!-- 1. Thick dark outer outline behind back pins, chip body, and front pins -->
+  <use href="#back-pins" fill="#2b1409" stroke="#2b1409" stroke-width="14" stroke-linejoin="round"/>
+  <use href="#body-shell" fill="#2b1409" stroke="#2b1409" stroke-width="18" stroke-linejoin="round"/>
+  <use href="#front-pins" fill="#2b1409" stroke="#2b1409" stroke-width="14" stroke-linejoin="round"/>
+
+  <!-- 2. Back-right 4 gold DIP pin shoulders -->
+  <use href="#back-pins" fill="#d9a126" stroke="#2b1409" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- 3. Isometric 3-plane dark-orange chip body -->
+  <!-- Front-left long face (rich dark orange) -->
+  <polygon points="38,94 146,148 146,182 38,128" fill="#c74c0c"/>
+  <!-- Front-right short face (deep shadow burnt orange) -->
+  <polygon points="146,148 218,112 218,146 146,182" fill="#8f2f07"/>
+  <!-- Top face (lighter warm orange highlight plane) -->
+  <polygon points="38,94 110,58 218,112 146,148" fill="#ed7822"/>
+
+  <!-- 4. Classic DIP-8 top-face features (clipped to top face) -->
+  <g clip-path="url(#top-clip)">
+    <!-- Semicircular orientation notch on the top-left short edge (A->B) -->
+    <path d="M56,85 C74,92 94,82 92,67 L74,58 L46,72 Z" fill="#2b1409"/>
+    <!-- Recessed notch floor -->
+    <path d="M62,82 C74,86 86,80 86,70 L74,64 L54,74 Z" fill="#5e2107"/>
+
+    <!-- Dark top-face die panel with gold & amber markings -->
+    <polygon points="94,92 126,76 174,100 142,116" fill="#2b1409"/>
+    <polygon points="108,93 126,84 144,93 126,102" fill="#ffd25a"/>
+    <polygon points="132,105 150,96 160,101 142,110" fill="#f29b4b"/>
+  </g>
+
+  <!-- Pin-1 orientation dimple near corner A -->
+  <ellipse cx="64" cy="96" rx="6.5" ry="3.8" fill="#2b1409"/>
+
+  <!-- Crisp dark crease lines between the three isometric faces -->
+  <polyline points="38,94 146,148 218,112" fill="none" stroke="#2b1409" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="146" y1="148" x2="146" y2="182" stroke="#2b1409" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- 5. Front-left 4 bent gold DIP legs (drawn over the front-left face) -->
+  <g fill="#d9a126" stroke="#2b1409" stroke-width="4" stroke-linejoin="round">
+    <path d="M48,114 L36,120 L36,154 L46,159 L46,128 L58,122 Z"/>
+    <path d="M74,127 L62,133 L62,167 L72,172 L72,141 L84,135 Z"/>
+    <path d="M100,140 L88,146 L88,180 L98,185 L98,154 L110,148 Z"/>
+    <path d="M126,153 L114,159 L114,193 L124,198 L124,167 L136,161 Z"/>
+  </g>
+  <!-- Bright gold outer vertical faces + lighter gold knee highlights -->
+  <g fill="#f7c844">
+    <polygon points="36,120 46,125 46,159 36,154"/>
+    <polygon points="48,114 58,119 46,125 36,120" fill="#ffe17d"/>
+    <polygon points="62,133 72,138 72,172 62,167"/>
+    <polygon points="74,127 84,132 72,138 62,133" fill="#ffe17d"/>
+    <polygon points="88,146 98,151 98,185 88,180"/>
+    <polygon points="100,140 110,145 98,151 88,146" fill="#ffe17d"/>
+    <polygon points="114,159 124,164 124,198 114,193"/>
+    <polygon points="126,153 136,158 124,164 114,159" fill="#ffe17d"/>
+  </g>
+  <!-- Crisp dark outlines around each front pin -->
+  <g fill="none" stroke="#2b1409" stroke-width="4" stroke-linejoin="round">
+    <path d="M48,114 L58,119 L58,122 L46,128 L46,159 L36,154 L36,120 Z"/>
+    <path d="M74,127 L84,132 L84,135 L72,141 L72,172 L62,167 L62,133 Z"/>
+    <path d="M100,140 L110,145 L110,148 L98,154 L98,185 L88,180 L88,146 Z"/>
+    <path d="M126,153 L136,158 L136,161 L124,167 L124,198 L114,193 L114,159 Z"/>
+  </g>
+</svg>

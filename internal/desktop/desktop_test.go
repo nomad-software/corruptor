@@ -11,11 +11,11 @@ func TestWriteDesktopEntryAndIcon(t *testing.T) {
 	dir := t.TempDir()
 	png := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 
-	if err := Write(dir, "/opt/mentalist/mentalist", "mentalist", png); err != nil {
+	if err := Write(dir, "/opt/corruptor/corruptor", "corruptor", png); err != nil {
 		t.Fatalf("Write failed: %v", err)
 	}
 	// Second Write with identical data is a no-op and succeeds.
-	if err := Write(dir, "/opt/mentalist/mentalist", "mentalist", png); err != nil {
+	if err := Write(dir, "/opt/corruptor/corruptor", "corruptor", png); err != nil {
 		t.Fatalf("second Write failed: %v", err)
 	}
 	// Empty icon skips writing the PNG cleanly.
@@ -23,8 +23,8 @@ func TestWriteDesktopEntryAndIcon(t *testing.T) {
 		t.Fatalf("writeFile empty: %v", err)
 	}
 
-	entryPath := filepath.Join(dir, "applications", "mentalist.desktop")
-	iconPath := filepath.Join(dir, "icons", "hicolor", "256x256", "apps", "mentalist.png")
+	entryPath := filepath.Join(dir, "applications", "corruptor.desktop")
+	iconPath := filepath.Join(dir, "icons", "hicolor", "256x256", "apps", "corruptor.png")
 
 	gotIcon, err := os.ReadFile(iconPath)
 	if err != nil {
@@ -41,10 +41,10 @@ func TestWriteDesktopEntryAndIcon(t *testing.T) {
 	text := string(gotEntry)
 	for _, want := range []string{
 		"[Desktop Entry]",
-		"Name=Mentalist",
-		"Exec=/opt/mentalist/mentalist",
+		"Name=Corruptor",
+		"Exec=/opt/corruptor/corruptor",
 		"Icon=" + iconPath,
-		"StartupWMClass=mentalist",
+		"StartupWMClass=corruptor",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("desktop entry missing %q:\n%s", want, text)
@@ -53,7 +53,7 @@ func TestWriteDesktopEntryAndIcon(t *testing.T) {
 }
 
 func TestQuoteAndEscape(t *testing.T) {
-	if got := quote("/usr/bin/mentalist"); got != "/usr/bin/mentalist" {
+	if got := quote("/usr/bin/corruptor"); got != "/usr/bin/corruptor" {
 		t.Fatalf("plain quote = %q", got)
 	}
 	if got := quote(`/home/user/My Apps/100% "cool" $bin`); got != `"/home/user/My Apps/100%% \"cool\" \$bin"` {
@@ -77,11 +77,11 @@ func TestDirExecutableTemporaryAndInstall(t *testing.T) {
 		t.Fatalf("Dir() relative = (%q, %v)", dir, err)
 	}
 
-	if !temporary(filepath.Join(os.TempDir(), "go-build123", "mentalist")) {
+	if !temporary(filepath.Join(os.TempDir(), "go-build123", "corruptor")) {
 		t.Fatalf("expected path in TempDir to be temporary")
 	}
-	if temporary("/usr/local/bin/mentalist") {
-		t.Fatalf("expected /usr/local/bin/mentalist not to be temporary")
+	if temporary("/usr/local/bin/corruptor") {
+		t.Fatalf("expected /usr/local/bin/corruptor not to be temporary")
 	}
 
 	// Executable without APPIMAGE resolves current test binary.
@@ -97,20 +97,20 @@ func TestDirExecutableTemporaryAndInstall(t *testing.T) {
 	if err := Install([]byte("pngdata")); err != nil {
 		t.Fatalf("Install temp: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dataDir, "applications", "mentalist.desktop")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dataDir, "applications", "corruptor.desktop")); !os.IsNotExist(err) {
 		t.Fatalf("expected temp binary install to be skipped")
 	}
 
 	// Install writes when APPIMAGE is outside TempDir.
-	t.Setenv("APPIMAGE", "/opt/apps/Mentalist.AppImage")
+	t.Setenv("APPIMAGE", "/opt/apps/Corruptor.AppImage")
 	if err := Install([]byte("pngdata")); err != nil {
 		t.Fatalf("Install real: %v", err)
 	}
-	entryBytes, err := os.ReadFile(filepath.Join(dataDir, "applications", "mentalist.desktop"))
+	entryBytes, err := os.ReadFile(filepath.Join(dataDir, "applications", "corruptor.desktop"))
 	if err != nil {
 		t.Fatalf("expected installed desktop entry: %v", err)
 	}
-	if !strings.Contains(string(entryBytes), "Exec=/opt/apps/Mentalist.AppImage") {
+	if !strings.Contains(string(entryBytes), "Exec=/opt/apps/Corruptor.AppImage") {
 		t.Fatalf("unexpected installed desktop entry:\n%s", entryBytes)
 	}
 }

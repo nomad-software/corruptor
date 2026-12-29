@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nomad-software/mentalist/internal/atomicfile"
+	"github.com/nomad-software/corruptor/internal/atomicfile"
 )
 
 // SavedEntry represents a bookmarked memory address for a game/app.
@@ -33,7 +33,7 @@ func TablesDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("config dir: %w", err)
 	}
-	return filepath.Join(cfg, "mentalist", "tables"), nil
+	return filepath.Join(cfg, "corruptor", "tables"), nil
 }
 
 // TablePath returns the JSON file path for an application's saved addresses.

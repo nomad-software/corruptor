@@ -15,21 +15,21 @@ func TestDefaultKeybindingsHaveNoClashes(t *testing.T) {
 
 func TestDirAndPath(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/tmp/custom-xdg")
-	if got := Dir(); got != "/tmp/custom-xdg/mentalist" {
+	if got := Dir(); got != "/tmp/custom-xdg/corruptor" {
 		t.Fatalf("Dir() with absolute XDG = %q", got)
 	}
-	if got := Path(); got != "/tmp/custom-xdg/mentalist/config.json" {
+	if got := Path(); got != "/tmp/custom-xdg/corruptor/config.json" {
 		t.Fatalf("Path() = %q", got)
 	}
 
 	// Relative XDG_CONFIG_HOME must be ignored per XDG spec.
 	t.Setenv("XDG_CONFIG_HOME", "relative/path")
-	if got := Dir(); !strings.HasSuffix(got, filepath.Join(".config", "mentalist")) {
+	if got := Dir(); !strings.HasSuffix(got, filepath.Join(".config", "corruptor")) {
 		t.Fatalf("Dir() with relative XDG = %q", got)
 	}
 
 	t.Setenv("XDG_CONFIG_HOME", "")
-	if got := Dir(); !strings.HasSuffix(got, filepath.Join(".config", "mentalist")) {
+	if got := Dir(); !strings.HasSuffix(got, filepath.Join(".config", "corruptor")) {
 		t.Fatalf("Dir() with empty XDG = %q", got)
 	}
 }
